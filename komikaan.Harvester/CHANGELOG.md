@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.9.0] - 28-11-2026
+### Changed
+- Dependency updates: Dapper 2.1.89 -> 2.1.100, Npgsql 10.0.3 -> 11.0.0, RabbitMQ.Client 7.2.2 -> 7.3.0, Serilog.AspNetCore 10.0.0 -> 11.0.0, komikaan.GTFS 4.4.1 -> 4.5.0 (CsvHelper stays on 33.1.0: 34.x removes the ClassMap API and needs a dedicated migration)
+
 ## [2.8.4] - 16-11-2026
 ### Fixed
 - The harvester consumer no longer gets silently cancelled by RabbitMQ's 30-minute `consumer_timeout` during long imports. Root cause: with the default consumer dispatch concurrency of 1, the `if (importRunning)` nack-requeue branch never executed while an import was running, so the next delivery (sent immediately because prefetch=1 freed up after the ack-first) sat unacknowledged for the whole import (2h35m for bus-data-gov-uk on 2026-11-15); at 18:07:37 the broker cancelled the consumer and the pod consumed nothing for ~22h while feeds piled up as "Import pending". The channel is now created with `consumerDispatchConcurrency: 2` so the early-message handler runs during an import, and it nack-requeues the straggler every 20s (well under the 30-min timeout): the message stays in RabbitMQ, the broker's ack timer resets on every redelivery, and once the import finishes the message is redelivered and processed for real. The running-import flag is claimed atomically (`Interlocked.CompareExchange`) because handlers can now run concurrently
