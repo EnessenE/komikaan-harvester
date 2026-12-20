@@ -217,8 +217,9 @@ namespace komikaan.Harvester.Contexts
 
         private async Task ProcessMessageAsync(ImportRequest item, CancellationToken cancellationToken)
         {
+            // MarkStartImportAsync now records the start itself; the extra "Started" progress
+            // update only overwrote the activity with a duplicate label.
             await _dataContext.MarkStartImportAsync(item);
-            await _dataContext.UpdateImportStatusAsync(item, "Started");
             await _harvestingManager.Harvest(item, cancellationToken);
            
         }
