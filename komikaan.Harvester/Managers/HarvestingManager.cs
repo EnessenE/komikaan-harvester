@@ -87,8 +87,10 @@ namespace komikaan.Harvester.Managers
                 _logger.LogError(error, "Following error:");
                 try
                 {
-                    await _dataContext.MarkDownloadFailure(config);
-                    await _dataContext.UpdateImportStatusAsync(config, "import failed");
+                    // One call records the outcome *and* clears the active request. The old pair
+                    // (mark failed, then write "import failed" as progress) left the supplier
+                    // pending and overwrote the failure state with a progress string.
+                    await _dataContext.MarkDownloadFailure(config, error.Message);
                     _logger.LogInformation("Marked as failed!");
                 }
                 catch (Exception markError)

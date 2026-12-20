@@ -27,10 +27,11 @@ internal class PostgresContext : IDataContext
         using var dbConnection = new Npgsql.NpgsqlConnection(_connectionString);
 
         await dbConnection.ExecuteAsync(
-         @"CALL public.harvester_mark_import_start(@data_origin)",
+         @"CALL public.import_transition(p_name => @p_name, p_event => 'started', p_import_id => @p_import_id)",
         new
         {
-            data_origin = config.Name,
+            p_name = config.Name,
+            p_import_id = config.QueuedImportId == Guid.Empty ? (Guid?)null : config.QueuedImportId,
         },
              commandType: CommandType.Text
          );
@@ -41,10 +42,10 @@ internal class PostgresContext : IDataContext
         using var dbConnection = new Npgsql.NpgsqlConnection(_connectionString);
 
         await dbConnection.ExecuteAsync(
-         @"CALL public.harvester_import_finished(@data_origin)",
+         @"CALL public.import_transition(p_name => @p_name, p_event => 'succeeded')",
         new
         {
-            data_origin = config.Name,
+            p_name = config.Name,
         },
              commandType: CommandType.Text
          );
@@ -56,28 +57,39 @@ internal class PostgresContext : IDataContext
         using var dbConnection = new Npgsql.NpgsqlConnection(_connectionString);
 
         await dbConnection.ExecuteAsync(
-         @"CALL public.harvester_update_status(@data_origin, @state)",
+         @"CALL public.import_transition(p_name => @p_name, p_event => 'activity', p_activity => @p_activity)",
         new
         {
-            data_origin = config.Name,
-            state = importStatus,
+            p_name = config.Name,
+            p_activity = importStatus,
         },
              commandType: CommandType.Text
          );
     }
 
-    public async Task MarkDownloadFailure(ImportRequest config)
+    /// <summary>
+    /// Marks the import as failed and releases the request. Clearing the active request is what
+    /// lets the file detector poll this supplier again on its next cycle; the old call path left
+    /// the supplier pending forever, which is why the detector needed an abandoned-request timeout.
+    /// </summary>
+    public async Task MarkDownloadFailure(ImportRequest config, string? reason = null)
     {
         using var dbConnection = new Npgsql.NpgsqlConnection(_connectionString);
 
         await dbConnection.ExecuteAsync(
-         @"CALL public.harvester_mark_supplier_failed(@target)",
+         @"CALL public.import_transition(p_name => @p_name, p_event => 'failed', p_reason => @p_reason)",
         new
         {
-            target = config.Name,
+            p_name = config.Name,
+            p_reason = string.IsNullOrWhiteSpace(reason) ? "import failed" : Truncate(reason!, 500),
         },
              commandType: CommandType.Text
          );
+    }
+
+    private static string Truncate(string value, int max)
+    {
+        return value.Length <= max ? value : value[..max];
     }
 
     public async Task BuildGTFSDatesAsync(ImportRequest config)
